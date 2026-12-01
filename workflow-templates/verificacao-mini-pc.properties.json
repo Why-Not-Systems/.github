@@ -1,0 +1,6 @@
+{
+  "name": "Verificação no mini PC",
+  "description": "Confere a sintaxe de .py, .js e .mjs no runner self-hosted do mini PC. Só para repositório PRIVADO: repositório público usa ubuntu-latest.",
+  "iconName": "octicon check-circle",
+  "categories": ["Python", "JavaScript"]
+}

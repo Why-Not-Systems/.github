@@ -1,0 +1,61 @@
+# Verificação básica no runner self-hosted do mini PC (sem custo de minutos do GitHub).
+# Para repositórios sem suíte de testes: confere a sintaxe de todo .py e .js/.mjs do repo.
+# Quando o repositório ganhar testes, troque o passo "Sintaxe" por pytest/npm test.
+name: verificacao
+
+on:
+  push:
+    branches: [$default-branch, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificacao-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sintaxe:
+    runs-on: [self-hosted, mini-pc]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
+    steps:
+      # Baixa só o código (.py/.js/.mjs): repos de canal têm GBs de mídia e o
+      # checkout completo estoura o tempo do job.
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            *.py
+            *.js
+            *.mjs
+
+      - name: Sintaxe Python
+        run: |
+          $ignorar = '\\(node_modules|\.venv|venv|build|dist|_archive|\.claude)\\'
+          $arquivos = Get-ChildItem -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch $ignorar }
+          "arquivos .py: $(@($arquivos).Count)"
+          $erros = 0
+          foreach ($a in $arquivos) {
+            py -3 -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8-sig').read(), sys.argv[1])" $a.FullName
+            if ($LASTEXITCODE -ne 0) { $erros++ }
+          }
+          if ($erros) { Write-Error "$erros arquivo(s) .py com erro de sintaxe"; exit 1 }
+
+      - name: Sintaxe JavaScript
+        run: |
+          if (-not (Get-Command node -ErrorAction SilentlyContinue)) { "node não instalado no runner; pulando"; exit 0 }
+          $ignorar = '\\(node_modules|build|dist|_archive|\.claude)\\'
+          # *_head.js / *_tail.js são fragmentos concatenados por motores (não rodam sozinhos)
+          $arquivos = Get-ChildItem -Recurse -File -Include *.js,*.mjs |
+            Where-Object { $_.FullName -notmatch $ignorar -and $_.Name -notmatch '_(head|tail)\.m?js$' }
+          "arquivos js: $(@($arquivos).Count)"
+          $erros = 0
+          foreach ($a in $arquivos) { node --check $a.FullName; if ($LASTEXITCODE -ne 0) { $erros++ } }
+          if ($erros) { Write-Error "$erros arquivo(s) JS com erro de sintaxe"; exit 1 }
